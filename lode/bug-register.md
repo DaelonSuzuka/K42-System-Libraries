@@ -61,6 +61,18 @@ Currently works because usb_port is conditionally compiled, but fragile.
 
 ## Medium
 
+### json_print.c — nFloat/nFloat_p2 cast to double* but contents point to float
+`sprintf(buffer, "%f", *(double *)node->contents)` — every nFloat node's contents
+pointer targets a `float` variable. Correct only while `sizeof(float) == sizeof(double)`,
+which was an XC8 constant until the toolchain added configurable float/double sizes to
+project.yaml (2026-07, first used by MC-200's 24-bit floats). Any project configured with
+unequal widths serializes garbage in every JUDI float field, silently. This is a
+cross-submodule invariant: the toolchain option arms a latent bug in os/json.
+Fix: cast to `float *` — default argument promotion handles the varargs conversion
+correctly under every width configuration. If a true double node is ever needed,
+implement the nDouble enum entry instead of overloading nFloat.
+Audit: `grep -n "(double \*)" json/json_print.c` + check each project's float settings.
+
 ### shell_history.c — negative modulo on uint8_t head decrement
 `(history.head - 1) % SHELL_HISTORY_LENGTH` — if head is 0, result is implementation-defined.
 Fix: `(history.head + SHELL_HISTORY_LENGTH - 1) % SHELL_HISTORY_LENGTH`.
