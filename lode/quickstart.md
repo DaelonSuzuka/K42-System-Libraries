@@ -13,7 +13,7 @@ Bare-metal OS abstractions for PIC18. Cooperative superloop, shell, logging, but
 - **Dev/Release split** — shell and JUDI excluded from release via `#if DEVELOPMENT`
 - **Codegen composition** — OS modules consume generated code (pin helpers, button arrays,
   PPS macros) but don't own the codegen. The project's `pinmap.py` is the single source
-  of truth; see [toolchain codegen docs](../../toolchain/lode/codegen.md) and
+  of truth; see [toolchain codegen docs](../../../toolchain/lode/codegen.md) and
   https://daelon.dev/posts/codegen1/
 
 ## Files We Touch Most

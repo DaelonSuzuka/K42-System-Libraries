@@ -165,4 +165,4 @@ void os_init(void) {
 ## Related Documentation
 
 - [superloop.md](superloop.md) - The main loop pattern
-- [../peripherals/pps.md](../peripherals/pps.md) - Peripheral Pin Select
+- [pps.md](../../peripherals/lode/pps.md) - Peripheral Pin Select
