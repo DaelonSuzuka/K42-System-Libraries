@@ -11,6 +11,10 @@ void usb_port_init(uart_config_t *config) {
 
 /* -------------------------------------------------------------------------- */
 
+void usb_port_reset(void) {
+    uart.reset();
+}
+
 // Print a single character to the USB port
 void usb_putch(char data) {
     uart.tx_char(data); //

@@ -59,12 +59,16 @@ void judi_init(responder_t responder) {
     // stash the responder for later
     response_function = responder;
 
-    reset_all_json_buffers();
-
-    // initialize the message builder
-    reset_message();
-
+    judi_reset();
     log_register();
+}
+
+void judi_reset(void) {
+    active = 0;
+    reset_all_json_buffers();
+    reset_message();
+    set_message_id(0);
+    set_need_to_send(false);
 }
 
 bool judi_is_recieving(void) {

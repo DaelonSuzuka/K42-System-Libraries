@@ -43,6 +43,10 @@ The hash table is generated automatically on every build via cog + gperf:
 
 **Project-specific**: each project's `hash.h` scans its own `messages.c`. AT-200ProIIv2 has 15 keywords, MC-200 has 3. Same OS judi layer, different hash tables.
 
+## Recovering an interrupted exchange
+
+For a dedicated JUDI port, stop the sender and call `usb_port_reset()` then `judi_reset()` from the foreground. The former needs the peripheral library with `uart_interface_t.reset`; the latter clears parser state, outgoing builder and pending ID without re-registering logging or replacing the responder. An unfinished object can persist even after timeout flags are set. Verify recovery with a fresh request, not the shell acknowledgement.
+
 ## Message Buffer
 
 ```c

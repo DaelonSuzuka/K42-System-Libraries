@@ -61,6 +61,9 @@ typedef void (*responder_t)(json_buffer_t *buf);
 // initialize the USB port by creating and passing in a UART interface object
 extern void judi_init(responder_t responder);
 
+// Discard the current exchange without replacing the responder.
+extern void judi_reset(void);
+
 // returns true if a message is currently being recieved
 extern bool judi_is_recieving(void);
 
