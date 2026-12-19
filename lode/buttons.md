@@ -1,3 +1,8 @@
+---
+type: domain
+summary: Button scanning, masked debounce patterns and edge consumption.
+keywords: [buttons, debounce, volatile, ISR]
+---
 # Buttons Subsystem
 
 Debounced button input using the "Ultimate Debouncer" pattern. Publisher/subscriber model separates polling from state queries.
@@ -129,4 +134,4 @@ wiring needed — codegen and debouncer decouple naturally via the function-poin
 
 ## Status
 
-Stable. Untouched for years. "Just works."
+The [history bytes](../buttons.c) are volatile because the ISR updates them between foreground reads. This does not make edge consumption atomic: an interrupt between the pattern test and the steady-state write can still lose a sample.

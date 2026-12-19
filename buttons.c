@@ -16,7 +16,7 @@ void update_state_map(state_map_t newStateMap) { states = newStateMap; }
 /* -------------------------------------------------------------------------- */
 
 typedef struct {
-    uint8_t history[MAX_NUMBER_OF_BUTTONS];
+    volatile uint8_t history[MAX_NUMBER_OF_BUTTONS];
     uint8_t number;
     button_check_t functions[MAX_NUMBER_OF_BUTTONS];
 } button_config_t;
