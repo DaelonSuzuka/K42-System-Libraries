@@ -1,3 +1,8 @@
+---
+type: domain
+summary: Millisecond timebase, coherent SMT rollover reads and timing validation.
+keywords: [system_time, SMT, NCO, rollover, CPRUP]
+---
 # System Time
 
 Precise millisecond timing using NCO (Numerically Controlled Oscillator) and SMT (Signal Measurement Timer).
@@ -27,7 +32,7 @@ flowchart TD
     subgraph SMT1 - 24-bit Hardware Counter
         SMT_COUNTER["SMT1TMR<br/>24-bit counter<br/>Counts NCO pulses"]
         SMT_LATCH["SMT1CPR<br/>Captured Period Register<br/>Atomic 24-bit snapshot"]
-        SMT_OVERFLOW["SMT Overflow ISR<br/>Fires every ~16.7s<br/>Increments smtOverflowCount"]
+        SMT_OVERFLOW["SMT Overflow ISR<br/>Fires every ~4.66 hours<br/>Increments smtOverflowCount"]
     end
 
     subgraph 32-bit Composition
@@ -52,15 +57,15 @@ flowchart TD
 flowchart TD
     subgraph get_current_time - Atomic 32-bit read
         STEP1["1. Disable SMT interrupt"]
-        STEP2["2. smt_latch_now() - snapshot 24-bit counter"]
-        STEP3["3. Compose: (overflowCount shift-left-24) + smt_read()"]
-        STEP4["4. Re-enable SMT interrupt"]
+        STEP2["2. Complete a capture and copy the ISR high byte"]
+        STEP3["3. If rollover pending, increment local byte and recapture"]
+        STEP4["4. Read capture, re-enable SMT interrupt, compose result"]
         STEP1 --> STEP2 --> STEP3 --> STEP4
     end
 
     subgraph Consumers
         TIME_SINCE["time_since(startTime)<br/>get_current_time() - startTime<br/>32-bit wraparound handled naturally"]
-        DELAY_MS["delay_ms(n)<br/>Blocks until time_since(start) >= n<br/>Init only - never in main loop!"]
+        DELAY_MS["delay_ms(n)<br/>Blocks until time_since(start) >= n<br/>Includes relay settling"]
         DELAY_US["delay_us(n)<br/>10 NOPs per us iteration<br/>Approximate, clock-speed dependent"]
     end
 
@@ -94,19 +99,9 @@ typedef uint32_t system_time_t;  // Milliseconds since boot (~49.7 day range)
 
 ## Reading Time
 
-```c
-system_time_t get_current_time(void) {
-    smt_interrupt_disable();
-    smt_latch_now();  // Atomic 24-bit snapshot
-    
-    system_time_t currentTime = smtOverflowCount;  // Upper 8 bits
-    currentTime <<= 24;
-    currentTime += smt_read();  // Lower 24 bits
-    
-    smt_interrupt_enable();
-    return currentTime;
-}
-```
+[get_current_time()](../system_time.c) masks the ISR, not the counter. A pending `SMT1IF` after the capture means the ISR byte is one rollover behind the live timer. The captured low bytes could be from either side of the wrap, so increment only the local high byte and capture again. Only the ISR clears the flag. This assumes the ISR can service each rollover before the next one (~4.66 hours).
+
+Use a peripherals revision with `smt_interrupt_pending()` and a `smt_latch_now()` that waits for `CPRUP` to clear. K42 DS40001919G §§25.1.2, 25.8 specify rollover and capture completion. To reproduce the old failure, start at `0x00FFFFFF` and inject a tick after masking but before capture: the next read must be `0x01000000`, not zero. Repeat after capture and check the next call does not count the rollover twice.
 
 ## Time Since Pattern
 
@@ -158,8 +153,8 @@ void __interrupt(irq(SMT1), high_priority) SMT_overflow_ISR() {
 - **`delay_us()` is a NOP loop** — 10 NOPs per iteration, calibrated for 1µs at current
   clock speed. Loop overhead (while decrement + compare + jump) not accounted for.
   The ±2% accuracy claim may not hold. Fragile if compiler optimization or clock changes,
-  but only used in init code.
-- **`delay_ms()` blocks the superloop** — appropriate for init only, not main loop.
+  including in bit-banged relay and display transfers.
+- **`delay_ms()` blocks the superloop** — account for this in relay settling and other deliberate waits.
 - **`extern` forward declarations** — `sh_clockmon` and `sh_uptime` declared with
   `extern` in system_time.c instead of including their header. Bypasses type checking;
   will silently break if signatures change. (C standard portability is not a design goal,

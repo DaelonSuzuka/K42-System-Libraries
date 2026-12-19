@@ -73,13 +73,17 @@ system_time_t get_current_time(void) {
     smt_interrupt_disable();
     smt_latch_now();
 
-    system_time_t currentTime = smtOverflowCount;
-    currentTime <<= 24;
-    currentTime += smt_read();
-
+    uint8_t overflows = smtOverflowCount;
+    if (smt_interrupt_pending()) {
+        // Rollover could be on either side of the first capture. Take a
+        // known post-wrap sample and leave the flag and shared byte to the ISR.
+        overflows++;
+        smt_latch_now();
+    }
+    uint24_t ticks = smt_read();
     smt_interrupt_enable();
 
-    return currentTime;
+    return ((system_time_t)overflows << 24) + ticks;
 }
 
 /* -------------------------------------------------------------------------- */
