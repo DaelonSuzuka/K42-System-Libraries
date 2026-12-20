@@ -16,7 +16,7 @@ void stopwatch_self_test(void);
 /* ************************************************************************** */
 
 void stopwatch_init(void) {
-    // set timer0 to overflow in exactly 1uS
+    // One tick per microsecond at 64 MHz FOSC; one overflow per 65536 ticks.
     T0CON0bits.MD16 = 1; // 16 bit mode
     timer0_clock_source(TMR0_CLK_FOSC4);
     timer0_prescale(TMR_PRE_1_16);
@@ -37,10 +37,9 @@ void stopwatch_init(void) {
 
     The purpose of this interrupt is to allow the microsecond stopwatch to count
     times that are too large to fit in the 16 bits of timer0. When timer0
-    overflows(hits 0xffff and resets to 0x0000), us_stopwatch_ISR() will add
-    0xffff to stopwatchCount, acting as a pseudo extension to the timer0
-    counter. When us_stopwatch_end() is called, timer0 is added to this
-    accumulated total and printed to the debug console.
+    wraps from 0xffff to 0x0000, us_stopwatch_ISR() adds 65536 ticks.
+    us_stopwatch_end() can account for one pending overflow, but multiple
+    wraps while the ISR is blocked look like a single one.
 
     Timer0 is configured in 16 bit mode, its clock source is set to FOSC/4, or
     16MHz, and its prescaler is set to 1:16. It increments by 1 every 16 clock
@@ -53,7 +52,7 @@ volatile static uint32_t stopwatchCount;
 void __interrupt(irq(TMR0), high_priority) us_stopwatch_ISR(void) {
     timer0_IF_clear();
 
-    stopwatchCount += UINT16_MAX;
+    stopwatchCount += 65536UL;
 }
 
 void us_stopwatch_begin(void) {
@@ -72,9 +71,14 @@ uint32_t us_stopwatch_end(void) {
     timer0_stop();
     timer0_interrupt_disable();
 
-    // calculate final value and return
-    stopwatchCount += timer0_read();
-    return stopwatchCount;
+    // An overflow may have occurred before the ISR got a chance to run.
+    // The timer is stopped and its interrupt is masked, so we own the flag.
+    if (timer0_IF_read()) {
+        timer0_IF_clear();
+        stopwatchCount += 65536UL;
+    }
+
+    return stopwatchCount + timer0_read();
 }
 
 /* -------------------------------------------------------------------------- */

@@ -1,7 +1,7 @@
 # OS Module Bug Register
 
 Full audit of all .c and .h files completed 2026-05-05. Findings organized by severity.
-All bugs need pair review before fixing — these are shared libraries, changes ripple.
+Fix clear defects during review. Trace downstream effects of shared changes (especially timing), test, and adopt in the active product only.
 
 ## Critical
 
@@ -35,11 +35,6 @@ ID implementation. AT-100ProIIv2 at `d2788d9` uses IDs on its older OS pin. Its
 inverted data and extra validity byte are not compatible with this format.
 
 ## High
-
-### stopwatch.c — ISR adds UINT16_MAX instead of 0x10000
-Timer0 overflow counts 65536 ticks (0xFFFF→0x0000), but ISR adds 65535.
-Systematic 1-tick error per overflow in microsecond stopwatch.
-Fix: change to `+= 0x10000` or `+= 65536u`.
 
 ### logging.c — log_register__ iterates past valid entries
 Loop goes to MAX_NUMBER_OF_FILES instead of numberOfFiles, calling strcmp with NULL entries.
@@ -105,6 +100,11 @@ but technically undefined behavior. Remove the & operator.
 - shell_utils.h: some macros use printf (stdout) instead of sh_print (serial port)
 
 ## Resolved
+
+- **[Stopwatch](../stopwatch.c) Timer0 wraps** count 65,536 ticks, not 65,535.
+  After stopping and masking Timer0, `us_stopwatch_end()` accounts for one
+  pending flag. In MPLAB SIM, counter `0x1234` with one wrap gives `0x11234`
+  whether the ISR ran or not. Two unserviced wraps still share a single flag.
 
 - **[serial_port.c](../serial_port.c) `putch`** now calls `uart.tx_char` directly.
   The string workaround (`f1b6061`, 2021) dropped NUL. WREG corruption in
