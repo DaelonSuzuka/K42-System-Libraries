@@ -26,12 +26,13 @@ Long JSON messages overflow the buffer.
 `json_buffer_t.length` can't represent a completely full 256-byte buffer. Off-by-one.
 Fix: use `uint16_t` or reduce `JSON_BUFFER_SIZE` to 255.
 
-### records.c — get_record_address never returns NO_VALID_RECORD
-Function always returns `records[recordID].start`, making the error check in `load_record`
-dead code. `NO_VALID_RECORD` sentinel value is defined but never used.
-**Not used in MC-200, but LIVE in AT-200ProIIv2** — used to store system flags
-(SWR threshold, auto mode, peak mode, scale, HiLoZ). Error handling is broken
-on shipped products.
+### records.c — resolved in the descriptor API
+The former ID-based `get_record_address()` returned the first slot on blank EEPROM.
+[The lap journal](../records.c) now returns false from `load_record()` without
+changing the destination; [host replay](../records_test.c) covers blank media and cuts.
+The AT-200ProIIv2 used a private lap journal before adopting this API, not the old
+ID implementation. AT-100ProIIv2 at `d2788d9` uses IDs on its older OS pin. Its
+inverted data and extra validity byte are not compatible with this format.
 
 ## High
 

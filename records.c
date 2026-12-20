@@ -1,253 +1,121 @@
 #include "records.h"
-#include "os/logging.h"
-#include "os/shell/shell.h"
-#include "os/shell/shell_command_utils.h"
-#include "os/shell/shell_keys.h"
-#include "os/shell/shell_utils.h"
+
+#ifdef __XC8
+#include "peripherals/pic_header.h"
 #include "peripherals/nonvolatile_memory.h"
-static uint8_t LOG_LEVEL = L_SILENT;
-
-/* ************************************************************************** */
-
-#define MAX_RECORD_SIZE 20
-#define MAXIMUM_NUMBER_OF_RECORDS 10
-
-typedef struct {
-    uint16_t start;
-    uint16_t size;
-    uint16_t overprovision;
-    uint16_t length;
-} record_metadata_t;
-
-record_metadata_t records[MAXIMUM_NUMBER_OF_RECORDS];
-uint8_t numOfRecords = 0;
-
-void _print_record(uint8_t recordID) {
-    printf("ID: %d start: %3d, size: %3d, length: %3d op: %3d \r\n", recordID,
-           records[recordID].start, records[recordID].size,
-           records[recordID].length, records[recordID].overprovision);
-}
-
-void _print_records(void) {
-    for (uint8_t i = 0; i < numOfRecords; i++) {
-        _print_record(i);
-    }
-    printf("\r\n");
-}
-
-/* ************************************************************************** */
-
-// forward declaration
-extern void sh_records(int argc, char **argv);
-
-void records_init(uint16_t minAddress, uint16_t maxAddress) {
-    // clear all the chunk data
-    for (uint8_t i = 0; i < MAXIMUM_NUMBER_OF_RECORDS; i++) {
-        records[i].size = 0;
-        records[i].overprovision = 0;
-        records[i].start = 0;
-    }
-
-    // make the first chunk start at the minimum allowed address
-    records[0].start = minAddress;
-
-    // TODO: implement maxAddress
-
-    log_register();
-
-#ifdef DEVELOPMENT
-    shell_register_command(sh_records, "records");
+#define EEPROM_BYTES _EEPROMSIZE
+#else
+// The host test supplies a byte array at the same read/write boundary.
+extern const uint16_t EEPROM_BYTES;
+extern uint8_t internal_eeprom_read(uint16_t address);
+extern void internal_eeprom_write(uint16_t address, uint8_t data);
 #endif
-}
-
-uint8_t create_new_record(uint16_t recordSize, uint16_t overprovisionFactor,
-                          enum recordLocation location) {
-    records[numOfRecords].size = recordSize;
-    records[numOfRecords].overprovision = overprovisionFactor;
-
-    uint16_t nextStart = records[numOfRecords].start + 1;
-
-    if (overprovisionFactor) {
-        records[numOfRecords].length = (recordSize + 1) * overprovisionFactor;
-    } else {
-        records[numOfRecords].length = recordSize;
-    }
-    nextStart += records[numOfRecords].length;
-
-    numOfRecords++;
-    records[numOfRecords].start = nextStart;
-
-    return numOfRecords - 1;
-}
 
 /* ************************************************************************** */
 
-#define NO_VALID_RECORD -1
+static uint16_t nextAddress;
 
-int16_t get_record_address(uint8_t recordID) {
-    if (records[recordID].overprovision == 0) {
-        return records[recordID].start;
-    }
+bool record_init(record_t *record, uint16_t size, uint16_t copies, uint16_t headerMax) {
+    record->size = 0;
+    // Check before narrowing. The product of two bytes fits in uint16_t.
+    if (!size || size > 255 || copies < 2 || copies > 255 || headerMax > 126)
+        return false;
+    uint16_t bytes = size * copies;
+    if (bytes > EEPROM_BYTES - nextAddress)
+        return false;
 
-    uint16_t address = records[recordID].start;
-    uint16_t end = address + records[recordID].length;
-
-    while (address < end) {
-        // printf("checking: %d (%d) \r\n", address,
-        //        internal_eeprom_read(address));
-        if (internal_eeprom_read(address) == 0) {
-            // println("found");
-            return address;
-        }
-        address += records[recordID].size + 1;
-    }
-
-    // didn't find record
-    // println("didn't find");
-    return records[recordID].start;
+    record->address = nextAddress;
+    record->size = size;
+    record->copies = copies;
+    record->headerMax = headerMax;
+    nextAddress += bytes;
+    return true;
 }
 
 /* ************************************************************************** */
+/*  After 23 saves into eight slots, the high bits of their first bytes are:
 
-void read_slice(uint16_t address, uint8_t recordID, uint8_t *destination) {
-    if (records[recordID].overprovision) {
-        address += 1;
-    }
+        0 0 0 0 0 0 0 1
+                    ^ newest
 
-    // printf("reading from %d\r\n", address);
+    Stop at the first different lap or unused slot. The last slot we passed
+    is the newest. Only wrapping to the beginning changes the lap bit.
 
-    for (uint8_t i = 0; i < records[recordID].size; i++) {
-        destination[i] = ~(internal_eeprom_read(address + i));
-    }
+    Write the first byte LAST. Until then the slot still looks unused (0xff)
+    or one lap behind, so we never have to invalidate the previous record.
+*/
+#define LAP_BIT 0x80
+#define HEADER_MASK 0x7f
+#define NO_RECORD UINT16_MAX
+
+static uint16_t last_slot(const record_t *record) {
+    return record->address + (uint16_t)(record->copies - 1) * record->size;
 }
 
-void load_record(uint8_t recordID, uint8_t *destination) {
-    LOG_TRACE({ println("load_record"); });
-
-    int16_t address = get_record_address(recordID);
-
-    if (address != NO_VALID_RECORD) {
-        if (records[recordID].overprovision) {
-            // address += 1;
-        }
-        LOG_INFO({ printf("found valid record at: %d\r\n", address); });
-        read_slice(address, recordID, destination);
-    } else {
-        LOG_INFO({ println("no valid record"); });
-    }
-}
-
-/* -------------------------------------------------------------------------- */
-
-void write_slice(uint16_t address, uint8_t recordID, uint8_t *source) {
-    if (records[recordID].overprovision) {
-        address += 1;
-    }
-    // printf("writing to %d\r\n", address);
-
-    for (uint8_t i = 0; i < records[recordID].size; i++) {
-        internal_eeprom_write(address + i, ~source[i]);
-    }
-}
-
-void store_record(uint8_t recordID, uint8_t *source) {
-    LOG_TRACE({ println("store_record"); });
-
-    int16_t address = get_record_address(recordID);
-    if (address == NO_VALID_RECORD) {
-        address = records[recordID].start;
+static uint16_t current_slot(const record_t *record) {
+    uint16_t address = record->address;
+    uint16_t last = last_slot(record);
+    uint8_t first = internal_eeprom_read(address);
+    if ((first & HEADER_MASK) > record->headerMax) {
+        // Erased EEPROM, or an interrupted header write at wraparound.
+        if ((internal_eeprom_read(last) & HEADER_MASK) <= record->headerMax)
+            return last;
+        return NO_RECORD;
     }
 
-    // assemble our records
-    uint8_t existingData[MAX_RECORD_SIZE];
-    read_slice(address, recordID, &existingData[0]);
-
-    // make sure what we're trying to save is different
-    bool recordsAreDifferent = false;
-    for (uint8_t i = 0; i < records[recordID].size; i++) {
-        if (existingData[i] != source[i]) {
-            recordsAreDifferent = true;
+    while (address < last) {
+        uint8_t header = internal_eeprom_read(address + record->size);
+        if ((header & HEADER_MASK) > record->headerMax || ((header ^ first) & LAP_BIT))
             break;
-        }
+        address += record->size;
     }
-
-    if (recordsAreDifferent) {
-        // invalidate the old record
-        internal_eeprom_write(address, 0xff);
-
-        // increment to the next record location
-        address += records[recordID].size + 1;
-
-        uint16_t end = records[recordID].start + records[recordID].length;
-        if (address > end) {
-            address = records[recordID].start;
-        }
-
-        if (records[recordID].overprovision) {
-            internal_eeprom_write(address, 0);
-        }
-        LOG_INFO({ printf("saving record at: %d\r\n", address); });
-        write_slice(address, recordID, source);
-    }
+    return address;
 }
 
-/* ************************************************************************** */
+bool load_record(const record_t *record, void *destination) {
+    if (!record->size)
+        return false;
+    uint16_t address = current_slot(record);
+    if (address == NO_RECORD)
+        return false;
 
-void sh_records(int argc, char **argv) {
-    switch (argc) {
-    case 1:
-        println("usage:\trecords list");
-        println("\trecords create <size> <opFactor>");
-        println("\trecords load <recordID>");
-        println("\trecords store <recordID> <data>");
-        return;
+    uint8_t *data = destination;
+    data[0] = internal_eeprom_read(address) & HEADER_MASK;
+    for (uint8_t i = 1; i < record->size; i++)
+        data[i] = internal_eeprom_read(address + i);
+    return true;
+}
 
-    case 2:
-        if (!strcmp(argv[1], "list")) {
-            _print_records();
-            return;
+bool store_record(const record_t *record, const void *source) {
+    const uint8_t *data = source;
+    if (!record->size || data[0] > record->headerMax)
+        return false;
+
+    uint16_t address = current_slot(record);
+    uint8_t lap = 0;
+    if (address == NO_RECORD) {
+        address = record->address;
+    } else {
+        uint8_t header = internal_eeprom_read(address);
+        if ((header & HEADER_MASK) == data[0]) {
+            uint8_t i = 1;
+            while (i < record->size && internal_eeprom_read(address + i) == data[i])
+                i++;
+            if (i == record->size)
+                return true;
         }
-        break;
 
-    case 3:
-        if (!strcmp(argv[1], "load")) {
-            uint16_t recordID = atoi(argv[2]);
-            uint8_t loadBuffer[50] = {};
-
-            load_record(recordID, &loadBuffer);
-            println(loadBuffer);
-
-            return;
+        lap = header & LAP_BIT;
+        if (address == last_slot(record)) {
+            address = record->address;
+            lap ^= LAP_BIT;
+        } else {
+            address += record->size;
         }
-        break;
-
-    case 4:
-        if (!strcmp(argv[1], "create")) {
-            uint16_t size = atoi(argv[2]);
-            uint16_t opFactor = atoi(argv[3]);
-
-            uint8_t recordID = create_new_record(size, opFactor, record_eeprom);
-
-            printf("new record ID: %d\r\n", recordID);
-            return;
-
-        } else if (!strcmp(argv[1], "store")) {
-            uint16_t recordID = atoi(argv[2]);
-
-            println(argv[3]);
-
-            // uint8_t data = atoi(argv[3]);
-            // uint8_t storeBuffer[50] = {};
-
-            store_record(recordID, argv[3]);
-
-            return;
-        }
-        break;
-
-    default:
-        break;
     }
-    println("invalid arguments");
-    return;
+
+    for (uint8_t i = 1; i < record->size; i++)
+        internal_eeprom_write(address + i, data[i]);
+    internal_eeprom_write(address, data[0] | lap);
+    return true;
 }

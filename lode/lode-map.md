@@ -36,7 +36,7 @@ Index of documentation for the OS module.
 - `serial_port.c` - UART output abstraction
 - `stopwatch.c` - Stopwatch utilities (has known UINT16_MAX bug)
 - `tasks.c` - Dead code, never called, safe to remove
-- `records.c` - NVM-backed settings storage (live in AT-200Pro, unused in MC-200)
+- [EEPROM records](../records.h) - allocate once in unconditional startup order. [Implementation](../records.c) borrows bit 7 of the first payload byte; [host replay](../records_test.c) checks commits, capacity, wear and independent records. Breaks the old ID-based API and inverted format; [check older consumers before adoption](bug-register.md).
 
 ---
 

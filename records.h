@@ -1,37 +1,34 @@
 #ifndef _RECORDS_H_
 #define _RECORDS_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
-/* ************************************************************************** */
+/*  Own one descriptor per kind of record. Allocate each exactly once, in
+    unconditional startup order: that order determines the EEPROM layout.
+    Initialize the NVM peripheral before loading or storing. No registry.
 
-// initialize the record storage module
-// minAddress and maxAddress allow the user to define a keep-out zone
-// default minAddress should be 0
-// setting maxAddress of 0 means 'no limit'
-extern void records_init(uint16_t minAddress, uint16_t maxAddress);
+    The first byte belongs to both of us. Pick a field whose maximum value
+    is <= 126, or put a reserved zero byte first and use headerMax = 0.
+    We borrow bit 7 for wear leveling. All other bytes are opaque; initialize
+    even padding before saving because we compare the entire object.
+*/
+typedef struct {
+    uint16_t address;
+    uint8_t size;
+    uint8_t copies;
+    uint8_t headerMax;
+} record_t;
 
-//
-enum recordLocation { 
-    record_eeprom, 
-    record_flash 
-};
+// Allocate 2..255 slots of 1..255 bytes each, starting at EEPROM offset zero.
+// Invalid arguments or insufficient space return false and disable this record.
+bool record_init(record_t *record, uint16_t size, uint16_t copies, uint16_t headerMax);
 
-// allocate a new chunk
-// returns the chunkID of the created chunk
-// recordSize is the length of the bytearray you want to be stored
-// overprovisionFactor is 
-// overprovisionFactor 
-// overprovisionFactor of 0 means no wear leveling
-// location is what type of storage to put the record in
-extern uint8_t create_new_record(uint16_t recordSize,
-                                 uint16_t overprovisionFactor,
-                                 enum recordLocation location);
+// No committed record? Return false and leave the caller's defaults alone.
+bool load_record(const record_t *record, void *destination);
 
-// read the specified chunk out to the destination
-extern void load_record(uint8_t recordID, uint8_t *destination);
+// Reject an invalid header or disabled record. Unchanged data succeeds without
+// writing. A true result isn't readback verification of the physical EEPROM.
+bool store_record(const record_t *record, const void *source);
 
-// writes the provided data into the specified chunk
-extern void store_record(uint8_t recordID, uint8_t *source);
-
-#endif
+#endif /* _RECORDS_H_ */
