@@ -200,7 +200,8 @@ extern void log_level_edit(uint8_t fileID, uint8_t level);
 // modify a the log level for the given file shortname
 extern void set_log_level(const char *filename, uint8_t level);
 
-// future api
+// One saved level per registered source, shared with the shell. A second
+// push before a pop, an unmatched pop or an unknown source has no effect.
 extern void push_log_level(const char *filename, uint8_t level);
 extern void pop_log_level(const char *filename);
 

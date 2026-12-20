@@ -1,5 +1,4 @@
 #include "logging.h"
-#include "os/libs/str_len.h"
 #include "os/shell/shell_command_utils.h"
 #include "serial_port.h"
 #include "shell/shell_utils.h"
@@ -14,6 +13,9 @@ void logging_init(void) {}
 void log_fix_shortnames(void) {}
 void log_register__(const char *name, uint8_t *levelPtr) {}
 void log_level_edit(uint8_t fileID, uint8_t level) {}
+void set_log_level(const char *filename, uint8_t level) {}
+void push_log_level(const char *filename, uint8_t level) {}
+void pop_log_level(const char *filename) {}
 void print_log_level(uint8_t level) {}
 void print_log_header(uint8_t msgLevel, const char *file, int line) {}
 
@@ -50,72 +52,91 @@ void logging_init(void) {
     shell_register_command(sh_log, "log");
 }
 
+static const char *short_name(const char *path) {
+    const char *name = path;
+    while (*path) {
+        if (*path == '/' || *path == '\\') {
+            name = path + 1;
+        }
+        path++;
+    }
+    return name;
+}
+
+#define NO_SAVED_LEVEL 0xFF
+static uint8_t savedLevel[MAX_NUMBER_OF_FILES];
+
 void log_register__(const char *name, uint8_t *levelPtr) {
-    // make sure we're not double-registering
-    for (uint8_t i = 0; i < MAX_NUMBER_OF_FILES; i++) {
+    uint8_t id = logDatabase.numberOfFiles;
+    if (id >= MAX_NUMBER_OF_FILES || !name || !*name || !levelPtr) {
+        return;
+    }
+    for (uint8_t i = 0; i < id; i++) {
         if (!strcmp(name, logDatabase.file[i].name)) {
             return; // file is already registered
         }
     }
 
-    // We're good, register the file
-    log_level_t file;
-    file.name = name;
-    file.levelPtr = levelPtr;
-
-    // fix the shortname pointer
-    for (uint8_t j = str_len(file.name); j > 0; j--) {
-        if (file.name[j] == '/') {
-            file.shortName = &file.name[j + 1];
-            break;
-        }
-    }
-
-    logDatabase.file[logDatabase.numberOfFiles] = file;
+    logDatabase.file[id].name = name;
+    logDatabase.file[id].shortName = short_name(name);
+    logDatabase.file[id].levelPtr = levelPtr;
+    savedLevel[id] = NO_SAVED_LEVEL;
     logDatabase.numberOfFiles++;
 }
 
 /* ************************************************************************** */
 
 void log_level_edit(uint8_t fileID, uint8_t level) {
-    *logDatabase.file[fileID].levelPtr = level;
-}
-
-uint8_t look_up_file_id(const char *filename) {
-    for (uint8_t i = 0; i < logDatabase.numberOfFiles; i++) {
-        if (!strcmp(filename, logDatabase.file[i].shortName)) {
-            return i;
-        }
+    if (fileID < logDatabase.numberOfFiles && level < NUMBER_OF_LOG_LEVELS) {
+        *logDatabase.file[fileID].levelPtr = level;
     }
-
-    return 0;
 }
+
+static int8_t find_source(const char *name);
 
 void set_log_level(const char *filename, uint8_t level) {
-    uint8_t id = look_up_file_id(filename);
-
-    log_level_edit(id, level);
+    int8_t id = find_source(filename);
+    if (id >= 0) {
+        log_level_edit(id, level);
+    }
 }
 
-/* -------------------------------------------------------------------------- */
+static bool push_level(uint8_t id, uint8_t level) {
+    if (level >= NUMBER_OF_LOG_LEVELS || savedLevel[id] != NO_SAVED_LEVEL) {
+        return false;
+    }
+    savedLevel[id] = *logDatabase.file[id].levelPtr;
+    log_level_edit(id, level);
+    return true;
+}
 
-static uint8_t savedLevel = 0;
+static bool pop_level(uint8_t id) {
+    if (savedLevel[id] == NO_SAVED_LEVEL) {
+        return false;
+    }
+    log_level_edit(id, savedLevel[id]);
+    savedLevel[id] = NO_SAVED_LEVEL;
+    return true;
+}
 
 void push_log_level(const char *filename, uint8_t level) {
-    uint8_t id = look_up_file_id(filename);
-
-    savedLevel = *logDatabase.file[id].levelPtr;
-
-    log_level_edit(id, level);
+    int8_t id = find_source(filename);
+    if (id >= 0) {
+        push_level(id, level);
+    }
 }
 
 void pop_log_level(const char *filename) {
-    uint8_t id = look_up_file_id(filename);
-
-    log_level_edit(id, savedLevel);
+    int8_t id = find_source(filename);
+    if (id >= 0) {
+        pop_level(id);
+    }
 }
 
 void print_log_level(uint8_t level) {
+    if (level >= NUMBER_OF_LOG_LEVELS) {
+        return;
+    }
     printf("%s%-6s", level_colors[level], level_names[level]);
     reset_text_attributes();
 }
@@ -129,7 +150,7 @@ void print_log_header(uint8_t msgLevel, const char *file, int line) {
     }
 
     if (logFeatures.printTimestamp) {
-        printf("%lu ", get_current_time());
+        printf("%lu ", (unsigned long)get_current_time());
     }
 
     if (logFeatures.printLogLevel) {
@@ -140,14 +161,7 @@ void print_log_header(uint8_t msgLevel, const char *file, int line) {
 
     if (logFeatures.printFileName) {
         if (logFeatures.useShortNames) {
-            const char *shortFileName;
-            for (uint8_t i = str_len(file); i > 0; i--) {
-                if (file[i] == '/') {
-                    shortFileName = &file[i + 1];
-                    break;
-                }
-            }
-            printf(" %s:%d: ", shortFileName, line);
+            printf(" %s:%d: ", short_name(file), line);
         } else {
             printf(" %s:%d: ", file, line);
         }
@@ -171,7 +185,7 @@ static uint8_t newLogDatabase[MAX_NUMBER_OF_FILES];
 /* -------------------------------------------------------------------------- */
 
 static uint8_t selectedLine = 0;
-static uint8_t selectedLevel = 0;
+
 
 #define COLUMN_NUMBER 7
 
@@ -245,7 +259,6 @@ void draw_logedit(void) {
     term_cursor_set(0, 0);
     term_cursor_down(HEADER_HEIGHT);
     selectedLine = 0;
-    selectedLevel = 0;
 
     // highlight the first line
     invert_text_attribute();
@@ -257,7 +270,6 @@ void draw_logedit(void) {
 void up_one_line(void) {
     reprint_line();
     selectedLine--;
-    selectedLevel = newLogDatabase[selectedLine];
     term_cursor_up(1);
     invert_text_attribute();
     reprint_line();
@@ -266,22 +278,19 @@ void up_one_line(void) {
 void down_one_line(void) {
     reprint_line();
     selectedLine++;
-    selectedLevel = newLogDatabase[selectedLine];
     term_cursor_down(1);
     invert_text_attribute();
     reprint_line();
 }
 
 void increase_level(void) {
-    selectedLevel++;
-    newLogDatabase[selectedLine] = selectedLevel;
+    newLogDatabase[selectedLine]++;
     invert_text_attribute();
     reprint_line();
 }
 
 void decrease_level(void) {
-    selectedLevel--;
-    newLogDatabase[selectedLine] = selectedLevel;
+    newLogDatabase[selectedLine]--;
     invert_text_attribute();
     reprint_line();
 }
@@ -301,12 +310,12 @@ int8_t logedit_keys(key_t key) {
         }
         return 0;
     case LEFT:
-        if (selectedLevel > 0) {
+        if (newLogDatabase[selectedLine] > 0) {
             decrease_level();
         }
         return 0;
     case RIGHT:
-        if (selectedLevel < 6) { // todo: magic number
+        if (newLogDatabase[selectedLine] < NUMBER_OF_LOG_LEVELS - 1) {
             increase_level();
         }
         return 0;
@@ -327,12 +336,12 @@ int8_t logedit_keys(key_t key) {
         draw_logedit();
         return 0;
     case ENTER:
-        for (uint8_t i = 0; i < MAX_NUMBER_OF_FILES; i++) {
+        for (uint8_t i = 0; i < logDatabase.numberOfFiles; i++) {
             *logDatabase.file[i].levelPtr = newLogDatabase[i];
         }
         return -1;
     case ESCAPE:
-        for (uint8_t i = 0; i < MAX_NUMBER_OF_FILES; i++) {
+        for (uint8_t i = 0; i < logDatabase.numberOfFiles; i++) {
             *logDatabase.file[i].levelPtr = oldLogDatabase[i];
         }
         return -1;
@@ -345,7 +354,11 @@ int8_t logedit_keys(key_t key) {
 // must have a return to indicate desire to terminate program
 // if the correct state to do that comes about during the last keypress
 int8_t logedit_callback(char currentChar) {
-    if (iscntrl(currentChar)) {
+    if (currentChar == 3) { // The shell terminates the callback after Ctrl+C.
+        key_t cancel = {ESCAPE, NONE};
+        return logedit_keys(cancel);
+    }
+    if (iscntrl((unsigned char)currentChar)) {
         key_t key = identify_key(currentChar);
         return logedit_keys(key);
     }
@@ -383,6 +396,9 @@ static uint8_t parse_level(const char *s) {
 }
 
 static int8_t find_source(const char *name) {
+    if (!name) {
+        return -1;
+    }
     for (uint8_t i = 0; i < logDatabase.numberOfFiles; i++) {
         if (!strcmp(name, logDatabase.file[i].shortName)) {
             return (int8_t)i;
@@ -413,8 +429,10 @@ void sh_log(int argc, char **argv) {
             printf("unknown level: %s\r\n", argv[3]);
             return;
         }
-        savedLevel = *logDatabase.file[id].levelPtr;
-        log_level_edit(id, lvl);
+        if (!push_level(id, lvl)) {
+            sh_println("level already pushed");
+            return;
+        }
         print_log_level(lvl);
         printf("  %s (pushed)\r\n", logDatabase.file[id].shortName);
         return;
@@ -427,8 +445,11 @@ void sh_log(int argc, char **argv) {
             printf("unknown source: %s\r\n", argv[2]);
             return;
         }
-        log_level_edit(id, savedLevel);
-        print_log_level(savedLevel);
+        if (!pop_level(id)) {
+            sh_println("no saved level");
+            return;
+        }
+        print_log_level(*logDatabase.file[id].levelPtr);
         printf("  %s (popped)\r\n", logDatabase.file[id].shortName);
         return;
     }
@@ -455,16 +476,15 @@ void sh_log(int argc, char **argv) {
 }
 // setup
 void logedit(int argc, char **argv) {
-    // make a backup of the existing log database
-    for (uint8_t i = 0; i < MAX_NUMBER_OF_FILES; i++) {
+    if (!logDatabase.numberOfFiles) {
+        sh_println("no log sources");
+        return;
+    }
+
+    // Silence the live sources while editing a copy of their levels.
+    for (uint8_t i = 0; i < logDatabase.numberOfFiles; i++) {
         oldLogDatabase[i] = *logDatabase.file[i].levelPtr;
-    }
-    // use that backup to initialize our new working copy
-    for (uint8_t i = 0; i < MAX_NUMBER_OF_FILES; i++) {
         newLogDatabase[i] = oldLogDatabase[i];
-    }
-    // set the "real" log data to all silent
-    for (uint8_t i = 0; i < MAX_NUMBER_OF_FILES; i++) {
         *logDatabase.file[i].levelPtr = L_SILENT;
     }
 

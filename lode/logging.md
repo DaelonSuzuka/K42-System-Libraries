@@ -94,19 +94,17 @@ no recovery path short of power-cycle.
 
 ## Known Bugs
 
-See [bug-register.md](bug-register.md) — logging section:
-- `log_register__` iterates past valid entries, calling strcmp with NULL
-- No capacity check before writing to file[] array
-- `look_up_file_id` returns 0 on failure (ambiguous with valid ID 0)
-- `push/pop_log_level` — dead code, single-slot impl can't nest
-- Magic number 6 for level ceiling in logedit_keys
+- None open. Fixed 2026-12-19: registration scanned unused slots and had no
+  capacity check; logedit wrote through unused slots' null pointers, started
+  the level cursor at 0 instead of the row's level, and left every source
+  SILENT on Ctrl+C; unknown names edited source 0; one global saved level.
 
 ## Dead Code / Unused API
 
 - `ON_*` macros — never used in any project file. Available but untested in practice.
-- `push_log_level` / `pop_log_level` — declared, implemented, never called.
-  Intended for "raise level around a section, put it back after" debugging.
-  Broken by single `savedLevel` variable — can't nest or push for multiple files.
+- `push_log_level` / `pop_log_level` — no C caller; `log push`/`log pop` use the
+  same per-source saved level. One outstanding push per source; a second push
+  before its pop is refused rather than nested.
 
 ## Aspirational: Bitfield Levels
 

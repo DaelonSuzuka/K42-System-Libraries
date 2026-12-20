@@ -36,11 +36,6 @@ inverted data and extra validity byte are not compatible with this format.
 
 ## High
 
-### logging.c — log_register__ iterates past valid entries
-Loop goes to MAX_NUMBER_OF_FILES instead of numberOfFiles, calling strcmp with NULL entries.
-Also no capacity check before writing to file[] array — buffer overflow possible.
-**Live code** — triggers if more files register than MAX_NUMBER_OF_FILES allows.
-
 ### shell_command_processor.c — no bounds check on command registration
 shell_register_command increments number_of_commands without checking against
 MAXIMUM_NUM_OF_SHELL_COMMANDS. Buffer overflow if too many commands registered.
