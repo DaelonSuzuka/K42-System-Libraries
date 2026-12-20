@@ -11,12 +11,6 @@ Fix: write back `registry.taskList[taskID] = task` after update, or use pointer.
 **Dead code** — no project uses this module. Abandoned in favor of the `attempt_*`
 pattern (manual schedule). The header has no declarations. Safe to remove.
 
-### shell_cursor.c — insert_char_at_cursor uint8_t wrap when cursor==0
-Loop `for (uint8_t i = line->length; i >= line->cursor; i--)` — when cursor is 0, i wraps to 255
-after decrementing past 0, causing infinite loop / buffer corruption.
-Fix: use `int8_t` or restructure loop to avoid underflow.
-**Live code** — triggers when inserting at position 0 in a non-empty line.
-
 ### judi.c — insert_character has no buffer bounds check
 `buf->data[buf->length++] = currentChar` with no check against buffer size.
 Long JSON messages overflow the buffer.
@@ -36,16 +30,6 @@ inverted data and extra validity byte are not compatible with this format.
 
 ## High
 
-### shell_command_processor.c — no bounds check on command registration
-shell_register_command increments number_of_commands without checking against
-MAXIMUM_NUM_OF_SHELL_COMMANDS. Buffer overflow if too many commands registered.
-**Live code** — unlikely to hit in practice but no guard.
-
-### shell_command_processor.h — wrong preprocessor guard
-`#ifdef LOGGING_ENABLED` guards `shell_register_command` declaration, but should be
-`#ifdef SHELL_ENABLED`. The command registration system has nothing to do with logging.
-Currently harmless because both flags are typically defined together in dev builds.
-
 ### serial_port.c + usb_port.c — duplicate global uart symbol
 Both use EMPTY_UART_INTERFACE(uart) at file scope. If both are linked, duplicate symbol.
 Currently works because usb_port is conditionally compiled, but fragile.
@@ -63,14 +47,6 @@ Fix: cast to `float *` — default argument promotion handles the varargs conver
 correctly under every width configuration. If a true double node is ever needed,
 implement the nDouble enum entry instead of overloading nFloat.
 Audit: `grep -n "(double \*)" json/json_print.c` + check each project's float settings.
-
-### shell_history.c — negative modulo on uint8_t head decrement
-`(history.head - 1) % SHELL_HISTORY_LENGTH` — if head is 0, result is implementation-defined.
-Fix: `(history.head + SHELL_HISTORY_LENGTH - 1) % SHELL_HISTORY_LENGTH`.
-
-### shell.c — char signedness UB with iscntrl/isprint for values >= 128
-shell_update(char currentChar) passes potentially signed char to ctype.h functions,
-which is undefined behavior for negative values. Cast to unsigned char first.
 
 ### judi.c — message_timeout_error / message_stall_error are empty stubs
 Error handlers have empty bodies. If a message times out or stalls, the buffer is never
@@ -95,6 +71,14 @@ but technically undefined behavior. Remove the & operator.
 - shell_utils.h: some macros use printf (stdout) instead of sh_print (serial port)
 
 ## Resolved
+
+- **Shell editing and registration (2026-12-19)** — insert at column 0 wrapped its
+  `uint8_t` shift loop; the history head used `(head - 1) % 4`, which only C90 XC8
+  folds to 3; the AT-200 dev build registered 21 commands into 20 slots, so `uptime`
+  overran `commandList`. Registration is now bounded (24 slots, overridable) and
+  reports a dropped command. The guard accepts `SHELL_ENABLED` or `LOGGING_ENABLED`,
+  because several products define only the latter. ctype input is cast to
+  `unsigned char`. [Host test](../shell/shell_cursor_test.c) covers column-0 insert.
 
 - **[Stopwatch](../stopwatch.c) Timer0 wraps** count 65,536 ticks, not 65,535.
   After stopping and masking Timer0, `us_stopwatch_end()` accounts for one

@@ -101,13 +101,15 @@ void insert_char_at_cursor(shell_line_t *line, char currentChar) {
         return;
     }
 
+    // take everything right of the cursor, including the terminator, and
+    // shift it right one space. Counting down to cursor + 1 keeps the loop
+    // finite when the cursor is at the start of the line.
+    for (uint8_t i = line->length + 1; i > line->cursor; i--) {
+        line->buffer[i] = line->buffer[i - 1];
+    }
+
     // the cursor won't move, so just update that length
     line->length++;
-
-    // take everything right of the cursor and shift it right one space
-    for (uint8_t i = line->length; i >= line->cursor; i--) {
-        line->buffer[i + 1] = line->buffer[i];
-    }
 
     // add the new char
     line->buffer[line->cursor] = currentChar;

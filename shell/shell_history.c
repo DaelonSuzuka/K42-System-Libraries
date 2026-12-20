@@ -106,7 +106,7 @@ void inspect_shell_history(void) {
     printf("temp slot: %s\r\n", history.tempLine.buffer);
 
     for (int8_t i = history.length; i >= 0; i--) {
-        uint8_t line = (history.head + i - 1) % SHELL_HISTORY_LENGTH;
+        uint8_t line = (history.head + i + SHELL_HISTORY_LENGTH - 1) % SHELL_HISTORY_LENGTH;
 
         printf("slot #%d: %s", i, history.line[line]->buffer);
         if (i == history.pointer) {
@@ -146,7 +146,7 @@ void shell_history_push(void) {
     }
 
     // Decrement head
-    history.head = (history.head - 1) % SHELL_HISTORY_LENGTH;
+    history.head = (history.head + SHELL_HISTORY_LENGTH - 1) % SHELL_HISTORY_LENGTH;
     if (history.length < SHELL_HISTORY_LENGTH) {
         history.length++;
     }

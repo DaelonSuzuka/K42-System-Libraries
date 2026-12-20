@@ -182,14 +182,14 @@ void shell_update(char currentChar) {
     }
 
     // control characters and escape sequences
-    if (iscntrl(currentChar)) {
+    if (iscntrl((unsigned char)currentChar)) {
         key_t key = identify_key(currentChar);
         process_escape_sequence(key);
         return;
     }
 
     // finally, printable characters
-    if (isprint(currentChar)) {
+    if (isprint((unsigned char)currentChar)) {
         insert_char_at_cursor(&shell, currentChar);
         return;
     }

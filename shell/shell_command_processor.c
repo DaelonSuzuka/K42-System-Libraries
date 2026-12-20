@@ -19,6 +19,11 @@ shell_command_t commandList[MAXIMUM_NUM_OF_SHELL_COMMANDS] = {0};
 uint8_t number_of_commands = 0;
 
 void shell_register_command(command_function_t function, const char *command) {
+    if (number_of_commands >= MAXIMUM_NUM_OF_SHELL_COMMANDS) {
+        sh_print("shell: command table full, dropped ");
+        sh_println(command);
+        return;
+    }
     commandList[number_of_commands].function = function;
     commandList[number_of_commands].command = command;
     number_of_commands++;

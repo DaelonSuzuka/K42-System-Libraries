@@ -28,7 +28,9 @@
 // Core shell options
 
 // Defines the maximum number of commands that can be registered
-#define MAXIMUM_NUM_OF_SHELL_COMMANDS 20
+#ifndef MAXIMUM_NUM_OF_SHELL_COMMANDS
+#define MAXIMUM_NUM_OF_SHELL_COMMANDS 24
+#endif
 
 // Defines the maximum characters that the input buffer can accept
 #define SHELL_MAX_LENGTH 80
