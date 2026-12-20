@@ -21,7 +21,9 @@ extern const char processorModel[];
 extern const char compileDate[];
 extern const char compileTime[];
 #ifdef __BUILD_HOST__
-extern const char compileHost[]; // "host:<short hostname>"
+#define COMPILE_HOST_PREFIX "host:"
+extern const char compileHost[];
+#define compileHostName (compileHost + (sizeof(COMPILE_HOST_PREFIX) - 1))
 #endif
 
 #endif // _SYSTEM_INFORMATION_H_

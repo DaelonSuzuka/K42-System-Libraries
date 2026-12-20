@@ -114,7 +114,10 @@ void sh_test(int argc, char **argv) {
 void sh_version(int argc, char **argv) {
 #ifdef USB_ENABLED
     if ((argc == 2) && (!strcmp(argv[1], "-j"))) {
+        // deviceInfo is a key/value fragment, not a standalone document.
+        print("{");
         json_print(print, deviceInfo);
+        print("}");
         println("");
         return;
     }
@@ -128,6 +131,9 @@ void sh_version(int argc, char **argv) {
     println("");
     printf("Compiled on %s at %s", &compileDate, &compileTime);
     printf(" using XC8 v%u", __XC8_VERSION);
+#ifdef __BUILD_HOST__
+    printf(" on %s", compileHostName);
+#endif
     println("");
 }
 

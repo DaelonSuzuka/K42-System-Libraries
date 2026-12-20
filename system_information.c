@@ -22,5 +22,5 @@ const char compileDate[] = __DATE__;
 const char compileTime[] = __TIME__;
 #ifdef __BUILD_HOST__
 // Identifiable in a firmware dump even without the linker map or shell.
-const char compileHost[] = "host:" __BUILD_HOST__;
+const char compileHost[] = COMPILE_HOST_PREFIX __BUILD_HOST__;
 #endif

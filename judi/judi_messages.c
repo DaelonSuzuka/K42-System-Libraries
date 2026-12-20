@@ -63,12 +63,7 @@ const json_node_t serial_number[] = {
     {nControl, "\e"},           //
 };
 
-/*  The version of the shell code
-
-    "compiler_version" : <__XC8_VERSION>,
-    "compile_date" : <__DATE__>,
-    "compile_time" : <__TIME__>
-*/
+// Firmware build information, including the short hostname when available.
 const json_node_t compilation_info[] = {
     {nKey, "compiler_version"},      //
     {nU16, (void *)&xc8Version},     //
@@ -76,6 +71,10 @@ const json_node_t compilation_info[] = {
     {nString, (void *)&compileDate}, //
     {nKey, "compile_time"},          //
     {nString, (void *)&compileTime}, //
+#ifdef __BUILD_HOST__
+    {nKey, "compile_host"},          //
+    {nString, (void *)compileHostName}, //
+#endif
     {nControl, "\e"},                //
 };
 
@@ -92,5 +91,6 @@ const json_node_t deviceInfo[] = {
     {nString, (void *)&productVersion},  //
     {nKey, "protocol_version"},          //
     {nString, "1.0.0"},                  //
+    {nNodeList, (void *)&compilation_info}, //
     {nControl, "\e"},                    //
 };
