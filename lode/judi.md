@@ -45,6 +45,8 @@ The hash table is generated automatically on every build via cog + gperf:
 
 ## Recovering an interrupted exchange
 
+With `USB_ENABLED`, products with an independent debug shell can register `shell_register_command(sh_judi_control, "judi")` from [shell_builtins.h](../shell/shell_builtins.h). `judi reset` performs the following recovery; the command is not registered automatically.
+
 For a dedicated JUDI port, stop the sender and call `usb_port_reset()` then `judi_reset()` from the foreground. The former needs the peripheral library with `uart_interface_t.reset`; the latter clears parser state, outgoing builder and pending ID without re-registering logging or replacing the responder. On a polled port, `judi_update(0)` after more than 100 ms without a character abandons a partial object. A queued character is not an idle poll. The overall duration flag is diagnostic. Verify recovery with a fresh request, not the shell acknowledgement.
 
 ## Message Buffer

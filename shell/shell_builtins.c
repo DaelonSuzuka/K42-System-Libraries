@@ -9,6 +9,20 @@
 #ifdef USB_ENABLED
 #include "os/json/json_print.h"
 #include "os/judi/judi_messages.h"
+#include "os/judi/judi.h"
+#include "os/usb_port.h"
+
+// Register on an independent debug shell, never on the port being reset.
+void sh_judi_control(int argc, char **argv) {
+    if (argc != 2 || strcmp(argv[1], "reset") != 0) {
+        println("usage: judi reset");
+        return;
+    }
+
+    usb_port_reset();
+    judi_reset();
+    println("JUDI reset");
+}
 #endif
 
 /* ************************************************************************** */
