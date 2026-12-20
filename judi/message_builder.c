@@ -35,28 +35,19 @@ void add_node(const json_node_t node) {
 
 // add a list of nodes to the temporary message
 void add_nodes(const json_node_t *nodes) {
-    uint8_t i = 0;
-
     while (message.length < MESSAGE_LENGTH) {
-        message.nodes[message.length++] = nodes[i++];
-
-        if (nodes[i].type == nControl) {
-            char c = ((const char *)nodes[i].contents)[0];
-            if (c == '\e') {
-                break;
-            }
+        if (nodes->type == nControl && ((const char *)nodes->contents)[0] == '\e') {
+            return;
         }
+        add_node(*nodes++);
     }
 }
 
-// terminate the message and send it to the specified print destination
+// The terminator is a node too. Never print a partial, unterminated list.
 void print_message(printer_t destination) {
-    // make sure the node list is terminated
-    add_node(endNode);
-
-    // send the node list to the json printer
-    json_print(destination, &message.nodes[0]);
-
-    // clear the node list for next time
+    if (message.length < MESSAGE_LENGTH) {
+        add_node(endNode);
+        json_print(destination, message.nodes);
+    }
     reset_message();
 }

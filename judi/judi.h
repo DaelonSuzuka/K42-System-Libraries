@@ -20,7 +20,10 @@
 typedef struct {
     char data[JSON_BUFFER_SIZE]; // The incoming JSON text goes here
     uint8_t length;              // The number of recieved bytes
-    uint8_t depth;               // The current {} nesting level
+    uint16_t depth;              // Keep framing even while discarding an oversized object
+    unsigned inString : 1;
+    unsigned escaped : 1;
+    unsigned discard : 1;
     jsmntok_t tokens[MAX_TOKENS];
     int tokensParsed;
     system_time_t messageStartTime;

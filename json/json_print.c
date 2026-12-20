@@ -53,69 +53,75 @@ static void evaluate_node_list(const json_node_t *nodeList); // forward dec
     pointer that was given to json_print() and copied into 'out'.
 */
 
-// we need to stash this to properly handle commas later
-static const json_node_t *funcNodeResult = NULL;
+/* Put the comma BEFORE the next key, not after the previous value. We
+   don't know whether a function will supply any keys until we call it.
+   An opening brace starts a fresh object; a closing brace is itself a
+   completed value in the enclosing object. No per-level stack needed. */
+static bool needComma;
 
-static bool evaluate_node(const json_node_t *node) {
+static void evaluate_node(const json_node_t *node) {
     char buffer[50] = {0};
 
     switch (node->type) {
     case nNodeList:
         evaluate_node_list((const json_node_t *)node->contents);
-        return true;
-    case nFunction:
-        // an nFunction node is actually evaluated in the comma handling section
-        // of evaluate_node_list()
-        if (funcNodeResult) {
-            evaluate_node_list(funcNodeResult);
-            return true;
+        return;
+    case nFunction: {
+        const json_node_t *fields = ((const node_function_t *)node->contents)->ptr();
+        if (fields) {
+            evaluate_node_list(fields);
         }
-        return false;
+        return;
+    }
     case nKey:
+        if (needComma) {
+            out(",");
+        }
+        needComma = true;
         print_json_string((char *)node->contents);
         out(":");
-        return true;
+        return;
     case nString:
         print_json_string((char *)node->contents);
-        return true;
+        return;
     case nFloat:
-        sprintf(&buffer[0], "%f", *(double *)node->contents);
+        sprintf(&buffer[0], "%f", *(float *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nFloat_p2:
-        sprintf(&buffer[0], "%.2f", *(double *)node->contents);
+        sprintf(&buffer[0], "%.2f", *(float *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nU8:
-        sprintf(&buffer[0], "%u", *(uint8_t *)node->contents);
+        sprintf(&buffer[0], "%u", (unsigned)*(uint8_t *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nU16:
-        sprintf(&buffer[0], "%u", *(uint16_t *)node->contents);
+        sprintf(&buffer[0], "%u", (unsigned)*(uint16_t *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nU32:
-        sprintf(&buffer[0], "%lu", *(uint32_t *)node->contents);
+        sprintf(&buffer[0], "%lu", (unsigned long)*(uint32_t *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nS8:
         sprintf(&buffer[0], "%d", *(int8_t *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nS16:
         sprintf(&buffer[0], "%d", *(int16_t *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nS32:
-        sprintf(&buffer[0], "%ld", *(int32_t *)node->contents);
+        sprintf(&buffer[0], "%ld", (long)*(int32_t *)node->contents);
         out(buffer);
-        return true;
+        return;
     case nNull:
         out("null");
-        return true;
+        return;
     default: // type not supported
         out("null");
-        return true;
+        return;
     }
 }
 
@@ -195,61 +201,40 @@ static uint8_t recursionCount = 0;
 */
 static void evaluate_node_list(const json_node_t *list) {
     const json_node_t *currentNode;
-    const json_node_t *nextNode;
 
     recursionCount++;
 
     while (1) {
-        currentNode = list;
-        nextNode = ++list;
+        currentNode = list++;
 
         if (currentNode->type == nControl) {
             char controlChar = ((const char *)currentNode->contents)[0];
             switch (controlChar) {
             case '{':
+                needComma = false;
                 braceDepth++;
                 out("{");
                 break;
             case '}':
+                needComma = true;
                 braceDepth--;
                 out("}");
                 if (braceDepth == 0) {
                     return;
                 }
-                if (nextNode->type != nControl) {
-                    out(",");
-                }
                 break;
             case '\e':
                 recursionCount--;
                 if (recursionCount == 0) {
-                    while (braceDepth--) {
+                    while (braceDepth) {
+                        braceDepth--;
                         out("}");
                     }
                 }
                 return;
             }
         } else {
-            if (!evaluate_node(currentNode)) {
-                continue;
-            }
-
-            // printing a comma is a little complicated, see [0] for more info
-            if (nextNode->type == nKey) {
-                out(",");
-            } else if (nextNode->type == nNodeList) {
-                const json_node_t *lookAhead = nextNode->contents;
-                if (lookAhead->type == nKey) {
-                    out(",");
-                }
-            } else if (nextNode->type == nFunction) {
-                funcNodeResult = ((const node_function_t *)nextNode->contents)->ptr();
-                if (funcNodeResult) {
-                    if (funcNodeResult->type == nKey) {
-                        out(",");
-                    }
-                }
-            }
+            evaluate_node(currentNode);
         }
     }
 }
@@ -267,6 +252,7 @@ void json_print(printer_t destination, const json_node_t *nodeList) {
     out = destination;
 
     // Reset the internal state used to keep track of the JSON structure
+    needComma = false;
     braceDepth = 0;
     recursionCount = 0;
 
@@ -275,56 +261,3 @@ void json_print(printer_t destination, const json_node_t *nodeList) {
 }
 
 /* ************************************************************************** */
-
-/*  [0] Additional information on JSON commas
-
-    JSON requires a comma between two key:value pairs, like this:
-            necessary and correct
-                   v
-        { key:value, key:value }
-
-    So we could follow every value with a comma, but then we'd get this:
-                    invalid and illegal(why can't JSON just ignore this?)
-                              v
-        { key:value, key:value, }
-
-    So instead let's look ahead and print a comma if the NEXT node is a key:
-        invalid and illegal(this one is more reasonable)
-          v
-        { , key:value, key:value }
-
-    This is actually easier to fix than the first failure. Let's write the rule
-    in pseudo-C (you'll need to know about node types to understand this):
-        if(currentNode.type != nControl && nextNode.type == nKey){
-            print_comma();
-        }
-
-    Example of an invalid place to print a comma:
-        currentNode IS a control node
-        v
-        { key:value, key:value }
-           ^
-         nextNode IS a key node
-
-    Example of a valid place to print a comma:
-                currentNode IS NOT a control node
-                v
-        { key:value, key:value }
-                      ^
-                    nextNode IS a key node
-
-    There's one problem left, a nNodeList is a node that contains a pointer to
-    another list of nodes, which is seamlessly included into the current node
-    list. This is great feature when you're writing the JSON definitions, but it
-    makes comma printing slightly harder. Here's the revised pseudo-C rules:
-        if(node != nControl && ((nextNode == nKey) || (nodeAfterNext == nKey))){
-            print_comma();
-        }
-
-    This operation involves a pretty crunchy multiple dereference, so that's why
-    the actual function has an extra pointer named 'lookAhead'.
-
-    You might notice that the print_comma_if_needed() only has one argument,
-    nextNode. It only knows about the NEXT node, but our rules mention the
-    CURRENT node too! What gives?
-*/

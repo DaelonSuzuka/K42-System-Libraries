@@ -5,7 +5,7 @@
 
 /* ************************************************************************** */
 
-static bool needToSendID = true;
+static bool needToSendID = false;
 
 bool get_need_to_send(void) {
     return needToSendID; //
@@ -40,7 +40,7 @@ const json_node_t messageID[] = {
 const json_node_t *_get_message_id(void) {
     if (needToSendID) {
         needToSendID = false;
-        return &messageID;
+        return messageID;
     } else {
         return NULL;
     }
@@ -61,6 +61,6 @@ void grab_message_id(json_buffer_t *buf) {
     // grab message id
     uint8_t msg_id = find_key(buf, ROOT_OBJECT, hash_message_id);
     if (msg_id) {
-        set_message_id(atoi(TOKEN(msg_id + 1)));
+        set_message_id((uint16_t)strtoul(TOKEN(msg_id + 1), NULL, 10));
     }
 }

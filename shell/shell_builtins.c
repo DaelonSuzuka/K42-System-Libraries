@@ -123,13 +123,13 @@ void sh_version(int argc, char **argv) {
     }
 #endif
 
-    printf("%s %s", &productName, &productVersion);
+    printf("%s %s", productName, productVersion);
     println("");
-    printf("%s", &processorModel);
+    printf("%s", processorModel);
     println("");
     printf("Chitin v%s", SHELL_VERSION);
     println("");
-    printf("Compiled on %s at %s", &compileDate, &compileTime);
+    printf("Compiled on %s at %s", compileDate, compileTime);
     printf(" using XC8 v%u", __XC8_VERSION);
 #ifdef __BUILD_HOST__
     printf(" on %s", compileHostName);

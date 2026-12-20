@@ -11,15 +11,6 @@ Fix: write back `registry.taskList[taskID] = task` after update, or use pointer.
 **Dead code** — no project uses this module. Abandoned in favor of the `attempt_*`
 pattern (manual schedule). The header has no declarations. Safe to remove.
 
-### judi.c — insert_character has no buffer bounds check
-`buf->data[buf->length++] = currentChar` with no check against buffer size.
-Long JSON messages overflow the buffer.
-**Currently skipped in release builds** — only runs in dev with USB_ENABLED.
-
-### judi.h — length field is uint8_t (max 255) but buffer is 256 bytes
-`json_buffer_t.length` can't represent a completely full 256-byte buffer. Off-by-one.
-Fix: use `uint16_t` or reduce `JSON_BUFFER_SIZE` to 255.
-
 ### records.c — resolved in the descriptor API
 The former ID-based `get_record_address()` returned the first slot on blank EEPROM.
 [The lap journal](../records.c) now returns false from `load_record()` without
@@ -28,36 +19,11 @@ The AT-200ProIIv2 used a private lap journal before adopting this API, not the o
 ID implementation. AT-100ProIIv2 at `d2788d9` uses IDs on its older OS pin. Its
 inverted data and extra validity byte are not compatible with this format.
 
-## High
+## Builder contract
 
-### serial_port.c + usb_port.c — duplicate global uart symbol
-Both use EMPTY_UART_INTERFACE(uart) at file scope. If both are linked, duplicate symbol.
-Currently works because usb_port is conditionally compiled, but fragile.
-
-## Medium
-
-### json_print.c — nFloat/nFloat_p2 cast to double* but contents point to float
-`sprintf(buffer, "%f", *(double *)node->contents)` — every nFloat node's contents
-pointer targets a `float` variable. Correct only while `sizeof(float) == sizeof(double)`,
-which was an XC8 constant until the toolchain added configurable float/double sizes to
-project.yaml (2026-07, first used by MC-200's 24-bit floats). Any project configured with
-unequal widths serializes garbage in every JUDI float field, silently. This is a
-cross-submodule invariant: the toolchain option arms a latent bug in os/json.
-Fix: cast to `float *` — default argument promotion handles the varargs conversion
-correctly under every width configuration. If a true double node is ever needed,
-implement the nDouble enum entry instead of overloading nFloat.
-Audit: `grep -n "(double \*)" json/json_print.c` + check each project's float settings.
-
-### judi.c — message_timeout_error / message_stall_error are empty stubs
-Error handlers have empty bodies. If a message times out or stalls, the buffer is never
-reset, causing the protocol to hang indefinitely.
-
-### message_builder.c — add_nodes has no termination guard
-If input nodes array lacks the \e sentinel, the function reads past the end — buffer over-read.
-
-### shell_builtins.c — &array with %s format specifier
-`&productName` yields pointer-to-array, not pointer-to-char. Works in practice (same address)
-but technically undefined behavior. Remove the & operator.
+`add_nodes` needs a sentinel-terminated list, including when empty. There is no
+source length argument. `print_message` drops requests that leave no space for
+`endNode` and resets the builder. See [JUDI](judi.md).
 
 ## Low / Code Smell
 
@@ -71,6 +37,12 @@ but technically undefined behavior. Remove the & operator.
 - shell_utils.h: some macros use printf (stdout) instead of sh_print (serial port)
 
 ## Resolved
+
+- **JUDI and shell (2026-12-19)** — [framing and idle recovery](judi.md),
+  message IDs and float widths corrected. [Host test](../json/json_print_test.c)
+  checks nested lists with optional fields. `ver` passes strings, not pointers
+  to arrays. The supposed duplicate UART global was a false positive: the UART
+  macro declares static instances; AT-200 links both ports together.
 
 - **Shell editing and registration (2026-12-19)** — insert at column 0 wrapped its
   `uint8_t` shift loop; the history head used `(head - 1) % 4`, which only C90 XC8

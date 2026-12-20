@@ -11,7 +11,6 @@
 #include "os/judi/judi_messages.h"
 #include "os/judi/message_builder.h"
 #include "os/judi/message_id.h"
-#include "os/libs/str_len.h"
 #include "os/logging.h"
 #include "os/serial_port.h"
 #include "os/usb_port.h"
@@ -83,8 +82,8 @@ bool judi_is_recieving(void) {
 uint8_t find_key(json_buffer_t *buf, int8_t obj, int8_t hash) {
     uint8_t index = 0;
 
-    for (uint8_t i = 0; i < buf->tokensParsed; i++) {
-        if (PARENT(i) == obj) {
+    for (uint8_t i = 0; i + 1 < buf->tokensParsed; i++) {
+        if (PARENT(i) == obj && PARENT(i + 1) == i) {
             if (HASH(i) == hash) {
                 index = i;
                 break;
@@ -96,61 +95,55 @@ uint8_t find_key(json_buffer_t *buf, int8_t obj, int8_t hash) {
 
 /* ************************************************************************** */
 
-void message_timeout_error(void) {
-    LOG_INFO({ println("message_timeout_error"); });
-    // It's been too long since the current message started.
-    // We should scan what we've received for a message ID, then send back
-    // an error message, then reset our buffer and try again
-}
-
-void message_stall_error(void) {
-    LOG_INFO({ println("message_stall_error"); });
-    // It's been too long since the last character was rx'd
-    // We should scan what we've received for a message ID, then send back
-    // an error message, then reset our buffer and try again
-}
-
-/* -------------------------------------------------------------------------- */
-
 #define MESSAGE_MAXIMUM_TIME 100
 #define MESSAGE_TIMEOUT_WINDOW 100
 
-void insert_character(json_buffer_t *buf, char currentChar) {
-    if ((currentChar == '{') && (buf->depth == 0)) {
+static void insert_character(json_buffer_t *buf, char currentChar) {
+    if (!buf->depth) {
+        if (currentChar != '{') {
+            return;
+        }
         LOG_INFO({ println("Message start"); });
         buf->messageStartTime = get_current_time();
-        buf->lastCharacterTime = get_current_time();
     }
-
+    buf->lastCharacterTime = get_current_time();
     if (time_since(buf->messageStartTime) > MESSAGE_MAXIMUM_TIME) {
         buf->timedout = true;
     }
-    if (time_since(buf->lastCharacterTime) > MESSAGE_TIMEOUT_WINDOW) {
-        buf->stalled = true;
-    }
 
-    if (currentChar == '{') {
-        buf->depth++;
-    }
-
-    if (buf->depth > 0) {
+    // Keep tracking the outer braces on overflow: a nested object still
+    // belongs to this message. Reserve the final byte for the terminator.
+    if (buf->length < JSON_BUFFER_SIZE - 1) {
         buf->data[buf->length++] = currentChar;
-        buf->lastCharacterTime = get_current_time();
+    } else {
+        buf->discard = true;
     }
-
-    if (currentChar == '}' && buf->depth > 0) {
-        buf->depth--;
+    if (buf->escaped) {
+        buf->escaped = false;
+    } else if (buf->inString && currentChar == '\\') {
+        buf->escaped = true;
+    } else if (currentChar == '"') {
+        buf->inString = !buf->inString;
+    } else if (!buf->inString) {
+        if (currentChar == '{') {
+            buf->depth++;
+        } else if (currentChar == '}') {
+            buf->depth--;
+        }
     }
 }
 
 /* -------------------------------------------------------------------------- */
 
-void preprocess(json_buffer_t *buf) {
+static bool preprocess(json_buffer_t *buf) {
     jsmn_parser parser;
     jsmn_init(&parser);
 
     // tokenize the buffer
-    buf->tokensParsed = jsmn_parse(&parser, buf->data, str_len(buf->data), buf->tokens, MAX_TOKENS);
+    buf->tokensParsed = jsmn_parse(&parser, buf->data, buf->length, buf->tokens, MAX_TOKENS);
+    if (buf->tokensParsed <= 0 || TYPE(0) != JSMN_OBJECT) {
+        return false;
+    }
 
     // terminate each token in the original string
     for (uint8_t i = 0; i < buf->tokensParsed; i++) {
@@ -171,13 +164,19 @@ void preprocess(json_buffer_t *buf) {
     }
 
     grab_message_id(buf);
+    return true;
 }
 
 /* ************************************************************************** */
 
 bool judi_update(char currentChar) {
-    // return early if we don't have a valid character
-    if (!isprint(currentChar)) {
+    // Measure a stall only when the UART actually reports idle. A blocking
+    // panel action can leave a complete message queued for longer than 100 ms.
+    if (!currentChar && buffer[active].depth &&
+        time_since(buffer[active].lastCharacterTime) > MESSAGE_TIMEOUT_WINDOW) {
+        reset_json_buffer(&buffer[active]);
+    }
+    if (!isprint((unsigned char)currentChar)) {
         return false;
     }
 
@@ -190,6 +189,10 @@ bool judi_update(char currentChar) {
 
     // These conditions mean we've reached the end of a JSON object
     if ((buffer[active].length > 0) && (buffer[active].depth == 0)) {
+        if (buffer[active].discard) {
+            swap_active_buffer();
+            return true;
+        }
         // add terminating null, after closing brace
         buffer[active].data[buffer[active].length] = 0;
 
@@ -202,11 +205,14 @@ bool judi_update(char currentChar) {
         });
         LOG_DEBUG({
             print("Message: [");
-            print(&buffer[active].data);
+            print(buffer[active].data);
             println("]");
         });
 
-        preprocess(&buffer[active]);
+        if (!preprocess(&buffer[active])) {
+            swap_active_buffer();
+            return true;
+        }
         LOG_INFO({
             print("Preprocessing completed in: ");
             time = time_since(buffer[active].messageStartTime);

@@ -45,15 +45,16 @@ The hash table is generated automatically on every build via cog + gperf:
 
 ## Recovering an interrupted exchange
 
-For a dedicated JUDI port, stop the sender and call `usb_port_reset()` then `judi_reset()` from the foreground. The former needs the peripheral library with `uart_interface_t.reset`; the latter clears parser state, outgoing builder and pending ID without re-registering logging or replacing the responder. An unfinished object can persist even after timeout flags are set. Verify recovery with a fresh request, not the shell acknowledgement.
+For a dedicated JUDI port, stop the sender and call `usb_port_reset()` then `judi_reset()` from the foreground. The former needs the peripheral library with `uart_interface_t.reset`; the latter clears parser state, outgoing builder and pending ID without re-registering logging or replacing the responder. On a polled port, `judi_update(0)` after more than 100 ms without a character abandons a partial object. A queued character is not an idle poll. The overall duration flag is diagnostic. Verify recovery with a fresh request, not the shell acknowledgement.
 
 ## Message Buffer
 
 ```c
 typedef struct {
     char data[JSON_BUFFER_SIZE];   // 256 bytes
-    uint8_t length;                // ⚠ uint8_t max 255 — off-by-one vs 256 buffer
-    uint8_t depth;                 // JSON nesting level
+    uint8_t length;                // 255 bytes of input plus a reserved NUL
+    uint16_t depth;                // structural braces, not braces in strings
+    unsigned inString:1, escaped:1, discard:1;
     jsmntok_t tokens[MAX_TOKENS];  // Parsed tokens (64 max)
     int tokensParsed;
     system_time_t messageStartTime;
@@ -65,7 +66,7 @@ typedef struct {
 } json_buffer_t;
 ```
 
-Double-buffer infrastructure exists (`swap_active_buffer`) but `NUMBER_OF_BUFFERS=1` makes it a no-op.
+An oversized object is discarded through its matching closing brace. Unparseable or over-token objects do not reach the responder. With one buffer `swap_active_buffer()` clears it in place.
 
 ## Node System (Outbound)
 
@@ -87,9 +88,15 @@ Key node types:
 - **nNodeList** — pointer to another node array (composition/DRY — e.g. `serial_number` inside `deviceInfo`)
 - **nFunction** — pointer to a function returning a node array (conditional content — e.g. `MESSAGE_ID_NODE`)
 
-Composition enables real reuse without repeating yourself. The serializer auto-closes unmatched braces at `"\e"`, slightly easing manual node definitions. The whole system is a flat array — no tree traversal, no recursion at print time, no heap allocation, deterministic on PIC18.
+Nested lists and function results are evaluated recursively. A key emits a comma
+only if there is a preceding field in its object. This lets a function supply the
+first field, or return NULL anywhere, without evaluating a callback twice. The
+outer sentinel closes any remaining open braces. `add_nodes` expects a terminated
+source list. The builder has room for 31 content nodes and one terminator; it
+drops incomplete output if that budget is exceeded. See the
+[serializer test](../json/json_print_test.c).
 
-Many types marked `[*]` unimplemented (nBool, nArray, nObject, nNull, nDouble, nS8–nS32, nU8, nU24). Built what was needed and stopped. The header documentation (`json_node.h`) is the best in the OS — 200 lines of tutorial with worked examples colocated with the definition.
+The header documentation (`json_node.h`) is the best in the OS — 200 lines of tutorial with worked examples colocated with the definition.
 
 ## Protocol Implementation (per project)
 

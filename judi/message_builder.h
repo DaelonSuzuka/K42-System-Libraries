@@ -7,7 +7,7 @@
 /* ************************************************************************** */
 // configuration
 
-// max number of nodes
+// Total nodes including the mandatory terminator. Oversized messages are dropped.
 #define MESSAGE_LENGTH 32
 
 /* ************************************************************************** */
