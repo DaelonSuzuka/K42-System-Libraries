@@ -20,5 +20,8 @@ extern const uint16_t xc8Version;
 extern const char processorModel[];
 extern const char compileDate[];
 extern const char compileTime[];
+#ifdef __BUILD_HOST__
+extern const char compileHost[]; // "host:<short hostname>"
+#endif
 
 #endif // _SYSTEM_INFORMATION_H_

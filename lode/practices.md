@@ -256,4 +256,4 @@ Every design decision in the current architecture is a reaction to that world. T
 
 ## Firmware Provenance
 
-The git commit hash is baked into every hex file as `__PRODUCT_VERSION__` (set in `toolchain/scripts/xc8_cc.py`). The shell `ver` command prints it. Any physical device can be traced back to its exact source code. The direct opposite of the "old folder" version control that preceded it.
+Both XC8 wrappers supply the Git revision (`__PRODUCT_VERSION__`, shown by `ver`) and short build hostname (`__BUILD_HOST__`). Keep [system_information.c](../system_information.c) even without a shell: look for `host:<name>` in the decoded program bytes, not the Intel HEX text. A `:dirty` revision identifies the base commit, not the uncommitted changes; the host and compile time tell you where and when to look.

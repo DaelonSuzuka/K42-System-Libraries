@@ -20,3 +20,7 @@ const uint16_t xc8Version = __XC8_VERSION;
 const char processorModel[] = xstr(__PROCESSOR__);
 const char compileDate[] = __DATE__;
 const char compileTime[] = __TIME__;
+#ifdef __BUILD_HOST__
+// Identifiable in a firmware dump even without the linker map or shell.
+const char compileHost[] = "host:" __BUILD_HOST__;
+#endif
